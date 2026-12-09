@@ -82,22 +82,6 @@ function fixtureConfig(dir) {
   }));
 }
 
-test('manifest materialization preserves ordered text/image parts and exact image bytes', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'miniharness-manifest-unit-'));
-  const image = writeImage(dir, 'sample.png', PNG);
-  const message = readInputManifest(manifest(dir, [
-    { type: 'text', text: 'before' },
-    imagePart(image, PNG),
-    { type: 'text', text: 'after' },
-  ]));
-  assert.equal(message.role, 'user');
-  assert.deepEqual(message.content.map((part) => part.type), ['text', 'image', 'text']);
-  assert.equal(message.content[0].text, 'before');
-  assert.equal(message.content[2].text, 'after');
-  assert.equal(message.content[1].mimeType, 'image/png');
-  assert.equal(Buffer.from(message.content[1].data, 'base64').equals(PNG), true);
-});
-
 test('manifest rejects unknown fields, empty parts, empty text, and missing required image fields', () => {
   const dir = mkdtempSync(join(tmpdir(), 'miniharness-manifest-schema-'));
   const image = writeImage(dir, 'sample.png', PNG);

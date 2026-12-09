@@ -122,23 +122,11 @@ test('no tools are exposed without --allow-bash', async () => {
   assert.deepEqual(run.turns[0].tools, []);
 });
 
-test('--allow-bash exposes exactly one tool named bash', async () => {
-  const run = await runStub(['--allow-bash']);
-  assert.equal(run.status, 0);
-  assert.deepEqual(run.turns[0].tools, ['bash']);
-});
-
-test('the model can run a command and receives its output', async () => {
-  const run = await runStub(['--allow-bash'], { command: 'echo hello-from-bash' });
-  assert.equal(run.status, 0);
-  assert.ok(run.turns.length >= 2, 'the loop never fed a tool result back');
-  assert.match(run.turns[1].messages, /hello-from-bash/);
-});
-
-test('commands run in --cwd', async () => {
+test('--allow-bash exposes bash, runs commands in --cwd, and returns output', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'miniharness-bash-cwd-'));
   const run = await runStub(['--allow-bash'], { command: 'pwd', cwd: dir });
   assert.equal(run.status, 0);
+  assert.deepEqual(run.turns[0].tools, ['bash']);
   assert.ok(run.turns.length >= 2, 'the loop never fed a tool result back');
   // macOS resolves /var -> /private/var, so match the unique suffix.
   assert.match(run.turns[1].messages, new RegExp(dir.split('/').pop()));

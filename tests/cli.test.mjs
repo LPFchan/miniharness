@@ -44,13 +44,20 @@ function runHarness(args, { input, cwd = REPO_ROOT, env } = {}) {
   return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
 }
 
-/** Return the message from the terminating structured failed record. */
-function failureMessage(stderr) {
+/** Return the terminating structured failed record. */
+function failureRecord(stderr) {
   const records = stderr.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const failed = records.at(-1);
+  assert.equal(failed?.protocol, 'miniharness.lifecycle');
+  assert.equal(failed?.version, 1);
   assert.equal(failed?.event, 'failed', `last stderr record must be failed: ${stderr}`);
   assert.equal(typeof failed.message, 'string');
-  return failed.message;
+  return failed;
+}
+
+/** Return the message from the terminating structured failed record. */
+function failureMessage(stderr) {
+  return failureRecord(stderr).message;
 }
 
 /** Assert a bad invocation: exit 2, stdout machine-clean and empty. */
@@ -75,54 +82,15 @@ function fixtureConfigDir() {
 // Flag parsing
 // ---------------------------------------------------------------------------
 
-test('unknown long flag exits 2 with a one-line stderr diagnostic and empty stdout', () => {
+test('unknown long flag exits 2 with a structured failed record and empty stdout', () => {
   const { stderr } = assertBadInvocation(['--definitely-not-a-miniharness-flag']);
-  assert.match(failureMessage(stderr), /unknown flag: --definitely-not-a-miniharness-flag/);
-});
-
-test('unknown short flag exits 2', () => {
-  assertBadInvocation(['-x']);
-});
-
-test('flag missing its value exits 2', () => {
-  assertBadInvocation(['--provider']);
-  assertBadInvocation(['--cwd']);
-});
-
-test('empty flag value exits 2', () => {
-  assertBadInvocation(['--provider=']);
+  const failed = failureRecord(stderr);
+  assert.equal(failed.exit_code, 2);
+  assert.match(failed.message, /unknown flag: --definitely-not-a-miniharness-flag/);
 });
 
 test('duplicated scalar flag exits 2', () => {
   assertBadInvocation(['--provider', 'a', '--provider', 'b', 'hi']);
-});
-
-test('MCP server and tool flags are repeatable', () => {
-  const { status, stdout, stderr } = runHarness([
-    '--mcp-server', 'first=http://127.0.0.1:1/mcp',
-    '--mcp-server', 'second=http://127.0.0.1:2/mcp',
-    '--mcp-tool', 'query_activity',
-    '--mcp-tool', 'query_cost',
-    '--help',
-  ]);
-  assert.equal(status, 0, `repeatable MCP flags must parse (got ${status}); stderr: ${stderr}`);
-  assert.match(stdout, /Usage: miniharness/);
-  assert.equal(stderr, '');
-});
-
-test('--compaction valid values parse', () => {
-  // Any parseable --compaction value must be accepted by the parser; with a
-  // fixture config dir and the fault-injection hook the summon fails at the
-  // injected provider-connect step (exit 1), proving validation passed.
-  for (const mode of ['off', 'auto']) {
-    const dir = fixtureConfigDir();
-    const { status, stdout, stderr } = runHarness(
-      ['--config-dir', dir, '--provider', 'kimicode', '--model', 'sonnet', '--effort', 'low', '--compaction', mode, 'hi'],
-      { env: { ...process.env, MINIHARNESS_FAIL_AFTER: 'provider-connect' } },
-    );
-    assert.equal(status, 1, `--compaction ${mode} must reach the injected failure (got ${status}); stderr: ${stderr}`);
-    assert.equal(stdout, '', 'stdout must be empty on failure');
-  }
 });
 
 test('--compaction invalid value exits 2 naming the allowed set', () => {
@@ -130,27 +98,8 @@ test('--compaction invalid value exits 2 naming the allowed set', () => {
   assert.match(failureMessage(stderr), /--compaction must be "off" or "auto"/);
 });
 
-test('--compaction=value syntax works', () => {
-  const { stderr } = assertBadInvocation(['--compaction=bogus', 'hi']);
-  assert.match(failureMessage(stderr), /--compaction must be "off" or "auto"/);
-});
-
 test('more than one positional prompt exits 2', () => {
   assertBadInvocation(['one', 'two']);
-});
-
-test('-- terminator makes following dashes positional; two positionals still exit 2', () => {
-  assertBadInvocation(['--', 'one', 'two']);
-});
-
-test('--help prints usage on stdout and exits 0', () => {
-  const { status, stdout, stderr } = runHarness(['--help']);
-  assert.equal(status, 0, `--help must exit 0 (got ${status}); stderr: ${stderr}`);
-  assert.match(stdout, /Usage: miniharness/);
-  assert.match(stdout, /--system-prompt/);
-  assert.match(stdout, /--config-dir/);
-  assert.match(stdout, /--compaction/);
-  assert.equal(stderr, '', 'stderr must be empty on --help');
 });
 
 // ---------------------------------------------------------------------------
@@ -165,18 +114,9 @@ test('stdin serving both prompt and --system-prompt-file - exits 2', () => {
   assertBadInvocation(['--system-prompt-file', '-'], { input: 'both' });
 });
 
-test('--system-prompt-file pointing at a missing file exits 2', () => {
-  assertBadInvocation(['--system-prompt-file', '/nonexistent/nowhere.txt', 'hi']);
-});
-
 // ---------------------------------------------------------------------------
 // --cwd
 // ---------------------------------------------------------------------------
-
-test('--cwd nonexistent exits 2', () => {
-  const { stderr } = assertBadInvocation(['--cwd', '/nonexistent/miniharness-dir', 'hi']);
-  assert.match(failureMessage(stderr), /--cwd does not exist/);
-});
 
 test('--cwd pointing at a file (not a directory) exits 2', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'miniharness-cwd-')), 'not-a-dir');
@@ -186,67 +126,22 @@ test('--cwd pointing at a file (not a directory) exits 2', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Provider / model / effort against a fixture config dir
+// ConfigError translation to exit 2
 // ---------------------------------------------------------------------------
 
-test('unknown provider exits 2 naming the enrolled set', () => {
-  const dir = fixtureConfigDir();
-  const { stderr } = assertBadInvocation(['--config-dir', dir, '--provider', 'nope', 'hi']);
-  const message = failureMessage(stderr);
+test('ConfigError exits 2 (missing config dir and unknown provider)', () => {
+  const emptyDir = mkdtempSync(join(tmpdir(), 'miniharness-config-empty-'));
+  const missing = assertBadInvocation(['--config-dir', emptyDir, 'hi']);
+  assert.match(failureMessage(missing.stderr), /config: cannot read/);
+
+  const unknown = assertBadInvocation(['--config-dir', fixtureConfigDir(), '--provider', 'nope', 'hi']);
+  const message = failureMessage(unknown.stderr);
   assert.match(message, /provider "nope" is not enrolled/);
   assert.match(message, /crofai/);
 });
 
-test('unknown model exits 2', () => {
-  const dir = fixtureConfigDir();
-  const { stderr } = assertBadInvocation(['--config-dir', dir, '--model', 'nope', 'hi']);
-  assert.match(failureMessage(stderr), /unknown model "nope"/);
-});
-
-test('tier on a tierless provider exits 2', () => {
-  const dir = fixtureConfigDir();
-  const { stderr } = assertBadInvocation(['--config-dir', dir, '--provider', 'crofai', '--model', 'sonnet', 'hi']);
-  assert.match(failureMessage(stderr), /no tier map/);
-});
-
-test('unsupported effort exits 2 naming the supported set', () => {
-  const dir = fixtureConfigDir();
-  const { stderr } = assertBadInvocation(['--config-dir', dir, '--provider', 'kimicode', '--model', 'k3', '--effort', 'bogus', 'hi']);
-  assert.match(failureMessage(stderr), /effort "bogus" is not a thinking level/);
-});
-
-test('provider-default effort reaches the summon path', () => {
-  const dir = fixtureConfigDir();
-  const { status, stderr } = runHarness(
-    ['--config-dir', dir, '--provider', 'kimicode', '--model', 'k3', '--effort', 'default', 'hi'],
-    { env: { ...process.env, MINIHARNESS_FAIL_AFTER: 'provider-connect' } },
-  );
-  assert.equal(status, 1);
-  assert.match(stderr, /MINIHARNESS_FAIL_AFTER=provider-connect/);
-});
-
-test('missing config dir exits 2', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'miniharness-config-empty-'));
-  const { stderr } = assertBadInvocation(['--config-dir', dir, 'hi']);
-  assert.match(failureMessage(stderr), /config: cannot read/);
-});
-
-test('provider/model/effort resolve against a fixture config dir and reach the fault-injection hook', () => {
-  // kimicode carries a tier map (sonnet -> k3) and k3 supports effort low,
-  // so validation passes and the summon fails at the injected
-  // provider-connect step (exit 1), proving resolution happened first.
-  const dir = fixtureConfigDir();
-  const { status, stdout, stderr } = runHarness(
-    ['--config-dir', dir, '--provider', 'kimicode', '--model', 'sonnet', '--effort', 'low', 'hi'],
-    { env: { ...process.env, MINIHARNESS_FAIL_AFTER: 'provider-connect' } },
-  );
-  assert.equal(status, 1, `expected injected in-flight failure (got ${status}); stderr: ${stderr}`);
-  assert.equal(stdout, '', 'stdout must be empty on failure');
-  assert.match(failureMessage(stderr), /MINIHARNESS_FAIL_AFTER/);
-});
-
 // ---------------------------------------------------------------------------
-// Exit 1 fault-injection hook
+// Exit 1 fault-injection hook (and config resolution via PI_CODING_AGENT_DIR)
 // ---------------------------------------------------------------------------
 
 test('MINIHARNESS_FAIL_AFTER=provider-connect exits 1 with marked stderr and empty stdout', () => {

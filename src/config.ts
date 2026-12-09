@@ -72,7 +72,7 @@ import { transformCloudflarePayload } from "./cloudflare.js";
 import { transformGrimoirePayload } from "./grimoire.js";
 
 /** DEC tier names, in the registry's conventional order. */
-export const TIER_NAMES = ["haiku", "sonnet", "opus"] as const;
+const TIER_NAMES = ["haiku", "sonnet", "opus"] as const;
 export type TierName = (typeof TIER_NAMES)[number];
 
 /** Auth store the projection points at (setup's opencode writer seam). */
@@ -443,7 +443,7 @@ export function providerNames(config: Config): string[] {
  * Resolve a provider by registry name. Unknown names throw
  * `ConfigResolutionError` listing the enrolled providers.
  */
-export function resolveProvider(config: Config, name: string): ProviderEntry {
+function resolveProvider(config: Config, name: string): ProviderEntry {
   const provider = config.providers[name];
   if (!provider) {
     const known = providerNames(config);

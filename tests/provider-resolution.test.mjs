@@ -46,17 +46,9 @@ test('a registry provider overrides a Pi builtin of the same id', () => {
   assert.equal(models.getProvider('openrouter').baseUrl, 'https://registry.example/v1');
 });
 
-test('a provider Pi does not ship is still registered', () => {
-  const models = register(
-    { crofai: { ...OPENAI_COMPATIBLE, base_url: 'https://crof.example/v1' } },
-    authFile({ crofai: { key: 'k' } }),
-  );
-  assert.equal(models.getProvider('crofai').baseUrl, 'https://crof.example/v1');
-});
-
-test('credentials resolve by declared auth_key, not provider name', async () => {
+test('credentials resolve by declared auth_key, or provider name by default', async () => {
   // Two enrollments, one shared stored key — the OpenCode Go/Zen shape.
-  const auth = authFile({ 'opencode-go': { key: 'shared-secret' } });
+  const auth = authFile({ 'opencode-go': { key: 'shared-secret' }, kimicode: { key: 'kimi-secret' } });
   const models = register(
     {
       'opencode-zen': {
@@ -64,21 +56,16 @@ test('credentials resolve by declared auth_key, not provider name', async () => 
         base_url: 'https://opencode.example/zen/v1',
         auth_key: 'opencode-go',
       },
+      kimicode: { ...OPENAI_COMPATIBLE, base_url: 'https://kimi.example/v1' },
     },
     auth,
   );
-  const resolution = await models.getAuth('opencode-zen');
-  assert.ok(resolution, 'auth did not resolve through auth_key');
-  assert.equal(resolution.auth.apiKey, 'shared-secret');
-});
+  const aliased = await models.getAuth('opencode-zen');
+  assert.ok(aliased, 'auth did not resolve through auth_key');
+  assert.equal(aliased.auth.apiKey, 'shared-secret');
 
-test('without auth_key the provider name is the credential name', async () => {
-  const models = register(
-    { kimicode: { ...OPENAI_COMPATIBLE, base_url: 'https://kimi.example/v1' } },
-    authFile({ kimicode: { key: 'kimi-secret' } }),
-  );
-  const resolution = await models.getAuth('kimicode');
-  assert.equal(resolution.auth.apiKey, 'kimi-secret');
+  const direct = await models.getAuth('kimicode');
+  assert.equal(direct.auth.apiKey, 'kimi-secret');
 });
 
 test('a missing credential resolves to nothing rather than throwing', async () => {

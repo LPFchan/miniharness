@@ -173,7 +173,7 @@ test("modify never throws when write-back fails", async () => {
   assert.equal(rotated.access, "a");
 });
 
-test("alias registration: codex routes through the openai-codex builtin under the registry id", () => {
+test("alias registration: codex and anthropic alias their builtins and skip absent credentials or unenrolled providers", () => {
   const dir = tmpdir_("miniharness-alias-");
   process.env.MINIHARNESS_CODEX_AUTH_FILE = writeCodexAuth(dir, CODEX_TOKENS);
   process.env.MINIHARNESS_CLAUDE_CREDENTIALS_FILE = join(dir, "absent.json");
@@ -188,26 +188,17 @@ test("alias registration: codex routes through the openai-codex builtin under th
 
   // anthropic's credential file is absent: no alias, builtin stays untouched.
   assert.equal(models.getProvider("anthropic"), undefined);
-  clearOverrides();
-});
 
-test("alias registration: anthropic aliases its builtin when credentials exist", () => {
-  const dir = tmpdir_("miniharness-alias-anthropic-");
+  // When Claude Code credentials exist, anthropic aliases its builtin too.
   process.env.MINIHARNESS_CLAUDE_CREDENTIALS_FILE = writeClaudeCredentials(dir, CLAUDE_OAUTH);
-
-  const models = createModels();
-  registerCliOAuthProviders(models, { providers: { anthropic: {} } });
-  const anthropic = models.getProvider("anthropic");
+  const withClaude = createModels();
+  registerCliOAuthProviders(withClaude, { providers: { anthropic: {} } });
+  const anthropic = withClaude.getProvider("anthropic");
   assert.equal(anthropic.id, "anthropic");
   assert.ok(anthropic.auth.oauth);
-  clearOverrides();
-});
 
-test("alias registration skips providers absent from the registry", () => {
-  const dir = tmpdir_("miniharness-alias-skip-");
-  process.env.MINIHARNESS_CODEX_AUTH_FILE = writeCodexAuth(dir, CODEX_TOKENS);
-  const models = createModels();
-  registerCliOAuthProviders(models, { providers: { crofai: {} } });
-  assert.equal(models.getProvider("codex"), undefined);
+  const unenrolled = createModels();
+  registerCliOAuthProviders(unenrolled, { providers: { crofai: {} } });
+  assert.equal(unenrolled.getProvider("codex"), undefined);
   clearOverrides();
 });
