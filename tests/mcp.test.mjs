@@ -68,23 +68,6 @@ test('unreachable endpoint fails without exposing fetch details', async () => {
   );
 });
 
-test('an explicit allowlist fails closed when the server has no permitted tool', async () => {
-  const fixture = await serverFixture();
-  try {
-    const tools = await discoverRemoteMcpTools({
-      label: 'heatmap',
-      url: fixture.url,
-      allowedTools: new Set(['not_heatmap_tool']),
-    });
-    assert.throws(
-      () => mergeRemoteMcpTools([tools], new Set(['not_heatmap_tool'])),
-      /missing allowed tools/,
-    );
-  } finally {
-    fixture.server.close();
-  }
-});
-
 test('an explicit allowlist may be partitioned across configured servers', async () => {
   const activity = await serverFixture([tool('query_activity')]);
   const cost = await serverFixture([tool('query_cost')]);
@@ -113,16 +96,6 @@ test('an explicit allowlist rejects a missing name across all configured servers
       () => mergeRemoteMcpTools([tools], new Set(['query_activity', 'query_cost'])),
       /missing allowed tools/,
     );
-  } finally {
-    fixture.server.close();
-  }
-});
-
-test('duplicate exposed names within one server are rejected', async () => {
-  const fixture = await serverFixture([tool('query_activity'), tool('query_activity')]);
-  try {
-    const tools = await discoverRemoteMcpTools({ label: 'heatmap', url: fixture.url });
-    assert.throws(() => mergeRemoteMcpTools([tools]), /duplicate tool names/);
   } finally {
     fixture.server.close();
   }

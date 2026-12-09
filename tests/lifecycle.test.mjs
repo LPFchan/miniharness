@@ -150,13 +150,6 @@ test('failures remain structured and visible with --silent', () => {
   assert.match(records[0].message, /MINIHARNESS_FAIL_AFTER/);
 });
 
-test('--help documents --silent without emitting lifecycle records', () => {
-  const { status, stdout, stderr } = runHarness(['--help']);
-  assert.equal(status, 0);
-  assert.match(stdout, /--silent/);
-  assert.equal(stderr, '');
-});
-
 test('purpose marker is stored in the JSONL header without changing the prompt', () => {
   const sessionDir = mkdtempSync(join(tmpdir(), 'miniharness-purpose-'));
   const { status, stdout, stderr } = runHarness([

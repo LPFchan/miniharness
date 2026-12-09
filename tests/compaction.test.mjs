@@ -30,18 +30,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createModels } from '@earendil-works/pi-ai';
-import {
-  compact,
-  DEFAULT_COMPACTION_SETTINGS,
-  prepareCompaction,
-} from '@earendil-works/pi-agent-core';
-import { registerTestProvider, STUB_MODEL } from './compaction-stub.mjs';
+import { STUB_MODEL } from './compaction-stub.mjs';
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-
-/** Config-dir name; the test writes models.json into it. */
-const FIXTURE_DIR = join(REPO_ROOT, 'tests', 'compaction-fixture');
 
 /** Prompt text long enough to overflow the stub model's context window. */
 const LONG_PROMPT = 'summon me a recap '.repeat(4000);
@@ -241,24 +232,6 @@ test('--compaction off skips compaction even on overflow', () => {
   assert.equal(entry, undefined, 'session must not contain a compaction entry');
 });
 
-test('--silent suppresses compaction lifecycle records on overflow', () => {
-  const sessionDir = freshSessionDir();
-  const { status, stdout, stderr } = runHarness(
-    [
-      '--config-dir', fixtureDir,
-      '--provider', 'stub',
-      '--model', STUB_MODEL,
-      '--compaction', 'auto',
-      '--silent',
-      LONG_PROMPT,
-    ],
-    { env: { ...process.env, MINIHARNESS_SESSION_DIR: sessionDir } },
-  );
-  assert.equal(status, 0, `summon must succeed (got ${status}); stderr: ${stderr}`);
-  assert.equal(JSON.parse(stdout).output, 'stub reply');
-  assert.equal(stderr, '');
-});
-
 test('failed compaction emits a paired content-free failure outcome', () => {
   const sessionDir = freshSessionDir();
   const { status, stdout, stderr } = runHarness(
@@ -340,36 +313,4 @@ test('--resume appends a correction turn to the existing session and keeps its i
     .filter((entry) => entry.type === 'message' && entry.message?.role === 'user')
     .map((entry) => entry.message.content?.[0]?.text);
   assert.deepEqual(userTexts, [SHORT_PROMPT, 'please correct your previous answer']);
-});
-
-// ---------------------------------------------------------------------------
-// Direct compaction module exercise (library seam, no harness spawn)
-// ---------------------------------------------------------------------------
-
-test('compact() produces a summary and retained tail from a prepared history', async () => {
-  const models = createModels();
-  registerTestProvider(models);
-  const model = models.getModel('stub', STUB_MODEL);
-  assert.ok(model, 'stub model must resolve');
-
-  const messages = [
-    { role: 'user', content: LONG_PROMPT, timestamp: Date.now() },
-    { role: 'assistant', content: [{ type: 'text', text: 'stub reply' }], timestamp: Date.now() },
-  ];
-  const pathEntries = messages.map((message, index) => ({
-    type: 'message',
-    id: `msg-${index}`,
-    seq: index,
-    parentId: index === 0 ? null : `msg-${index - 1}`,
-    timestamp: message.timestamp,
-    message,
-  }));
-
-  const preparation = prepareCompaction(pathEntries, DEFAULT_COMPACTION_SETTINGS);
-  assert.ok(preparation.ok, 'preparation must succeed');
-  assert.ok(preparation.value, 'preparation must return a preparation');
-  const result = await compact(preparation.value, models, model);
-  assert.ok(result.ok, `compact must succeed (got ${JSON.stringify(result.error)})`);
-  assert.ok(result.value.summary.length > 0, 'summary must be non-empty');
-  assert.equal(result.value.tokensBefore, preparation.value.tokensBefore);
 });

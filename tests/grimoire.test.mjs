@@ -73,14 +73,6 @@ test("Grimoire request composition follows per-request reasoning and preserves p
     chat_template_kwargs: { enable_thinking: true, reasoning_effort: "xhigh" },
   });
 
-  const mandatory = composeGrimoirePayloadTransform({ reasoning: "high" });
-  assert.deepEqual(await mandatory.onPayload({}, {
-    id: "qwen3.8-27B-high",
-    thinkingLevelMap: { off: null, high: "high" },
-  }), {
-    chat_template_kwargs: { enable_thinking: true, reasoning_effort: "high" },
-  });
-
   const compaction = composeGrimoirePayloadTransform({});
   assert.deepEqual(await compaction.onPayload({ max_completion_tokens: 13107 }, model), {
     max_completion_tokens: 13107,

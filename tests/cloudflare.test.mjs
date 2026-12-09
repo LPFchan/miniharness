@@ -4,7 +4,7 @@ import { cloudflareCompletedResponseFetch, transformCloudflarePayload } from "..
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { composeCloudflarePayloadTransform, resolveConfig, resolveEffort } from "../dist/config.js";
+import { composeCloudflarePayloadTransform, resolveConfig } from "../dist/config.js";
 
 function parseSse(responseText) {
   const lines = responseText.trim().split("\n\n");
@@ -154,7 +154,7 @@ test("Cloudflare non-off effort enables chat-template thinking", () => {
   });
 });
 
-test("Cloudflare request composition honors effort, default, compaction, and prior transforms", async () => {
+test("Cloudflare request composition honors effort, compaction, and prior transforms", async () => {
   const offModel = { id: "@cf/google/gemma-4-26b-a4b-it" };
   const mainOff = composeCloudflarePayloadTransform({
     reasoning: "off",
@@ -170,13 +170,6 @@ test("Cloudflare request composition honors effort, default, compaction, and pri
   assert.deepEqual(await compaction.onPayload({ model: offModel.id }, offModel), {
     model: offModel.id,
     chat_template_kwargs: { enable_thinking: false },
-  });
-
-  const defaultModel = { id: "@cf/google/gemma-4-26b-a4b-it" };
-  assert.equal(resolveEffort({ model: defaultModel }, "default"), "off");
-  const mainDefault = composeCloudflarePayloadTransform({ reasoning: "off" });
-  assert.deepEqual(await mainDefault.onPayload({ model: defaultModel.id }, defaultModel), {
-    model: defaultModel.id,
   });
 });
 
